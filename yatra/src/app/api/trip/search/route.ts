@@ -23,7 +23,14 @@ import TripSchedule from "../../../../models/Tripschedule.models";
 import Route from "../../../../models/Route.models";
 import Vehicle from "../../../../models/vehicle.models";
 import Location from "../../../../models/location.models";
-import { haversineKm, calcFarePerPassenger } from "../../../../lib/fare";
+import { calcFarePerPassenger } from "../../../../lib/fare";
+import {
+  buildEmptySegmentOccupancy,
+  buildEmptySegmentSeats,
+  computeLegDistanceKm,
+  getAvailableSeatsForRange,
+  parseLocalDateOnly,
+} from "../../../../lib/tripSeats";
 import { NextRequest, NextResponse } from "next/server";
 
 function startOfDay(date: Date): Date {
@@ -53,8 +60,8 @@ function normalizeObjectId(value: unknown): string | null {
     return mongoose.isValidObjectId(value) ? String(value) : null;
   }
 
-  if (typeof value === "object" && value !== null && "$oid" in (value as any)) {
-    const inner = (value as any).$oid;
+  if (typeof value === "object" && value !== null && "$oid" in value) {
+    const inner = (value as { $oid?: unknown }).$oid;
     return typeof inner === "string" && mongoose.isValidObjectId(inner) ? inner : null;
   }
 
@@ -125,7 +132,8 @@ async function ensureTripsExistForDate(targetDate: Date) {
             departureDateTime,
             arrivalDateTime,
             seatingCapacity: vehicle.seatingCapacity,
-            segmentOccupancy: new Array(Math.max(stops.length - 1, 0)).fill(0),
+            segmentOccupancy: buildEmptySegmentOccupancy(stops.length),
+            segmentSeats: buildEmptySegmentSeats(stops.length),
             status: "scheduled",
           },
         },
@@ -184,7 +192,7 @@ export async function GET(req: NextRequest) {
     const destIds = destLocations.map((l) => l._id.toString());
 
     // Date filter — defaults to today if not supplied
-    const targetDate = startOfDay(dateParam ? new Date(dateParam) : new Date());
+    const targetDate = parseLocalDateOnly(dateParam);
 
     // Auto-create any recurring trips scheduled to run on this date/weekday
     // that don't exist yet — see ensureTripsExistForDate() above.
@@ -192,16 +200,30 @@ export async function GET(req: NextRequest) {
 
     const trips = await Trip.find({
       scheduledDate: targetDate,
-      status: "scheduled",
+      status: { $in: ["scheduled", "running"] },
       stops: { $in: [...sourceIds, ...destIds] }, // cheap pre-filter before the JS pass below
     })
       .populate({ path: "vehicleId", select: "vehicleType brand model" })
       .populate({ path: "stops", select: "name city latitude longitude" });
 
-    const results: any[] = [];
+    type PopulatedStop = {
+      _id: { toString(): string };
+      name: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+    };
+    type PopulatedVehicle = {
+      vehicleType: "bike" | "auto" | "cab" | "bus";
+      brand?: string;
+      model?: string;
+    };
+
+    const results = [];
 
     for (const trip of trips) {
-      const stopIds = trip.stops.map((s: any) => s._id.toString());
+      const stops = trip.stops as unknown as PopulatedStop[];
+      const stopIds = stops.map((s) => s._id.toString());
 
       // Find the first matching source stop and the first matching
       // destination stop that comes AFTER it in this trip's stop order.
@@ -213,31 +235,32 @@ export async function GET(req: NextRequest) {
       );
       if (alightIndex === -1) continue; // destination isn't reachable after this board point on this trip
 
-      // Seats available for this passenger = the MINIMUM free seats across
-      // every segment they'd occupy, not the trip's total capacity.
-      const segmentsUsed = trip.segmentOccupancy.slice(boardIndex, alightIndex);
-      const availableSeats = Math.min(
-        ...segmentsUsed.map((occupied: number) => trip.seatingCapacity - occupied)
-      );
+      // Seats available for this passenger = physical seats free across
+      // EVERY segment they'd occupy (so a seat booked on A->B is free on B->C/D).
+      const { availableSeatNumbers, occupiedSeatNumbers, availableSeats } =
+        getAvailableSeatsForRange({
+          stopCount: stops.length,
+          seatingCapacity: trip.seatingCapacity,
+          segmentSeats: trip.segmentSeats,
+          segmentOccupancy: trip.segmentOccupancy,
+          boardIndex,
+          alightIndex,
+        });
 
       if (availableSeats <= 0) continue; // fully booked for this segment range
 
-      const boardStop = trip.stops[boardIndex];
-      const alightStop = trip.stops[alightIndex];
+      const boardStop = stops[boardIndex];
+      const alightStop = stops[alightIndex];
 
-      const distanceKm =
-        Math.round(
-          haversineKm(
-            [boardStop.latitude, boardStop.longitude],
-            [alightStop.latitude, alightStop.longitude]
-          ) * 10
-        ) / 10;
+      const distanceKm = computeLegDistanceKm(stops, boardIndex, alightIndex);
 
-      const vehicle = trip.vehicleId as any;
+      const vehicle = trip.vehicleId as unknown as PopulatedVehicle | null;
+      if (!vehicle) continue;
       const farePerPassenger = calcFarePerPassenger(vehicle.vehicleType, distanceKm);
 
       results.push({
         tripId: trip._id,
+        tripStatus: trip.status,
         vehicleType: vehicle.vehicleType,
         iconKey: vehicle.vehicleType,
         brand: vehicle.brand,
@@ -248,11 +271,15 @@ export async function GET(req: NextRequest) {
         alightStopName: alightStop.name,
         boardIndex,
         alightIndex,
+        stopNames: stops.map((s) => s.name),
         departureDateTime: trip.departureDateTime,
         arrivalDateTime: trip.arrivalDateTime,
         distanceKm,
         farePerPassenger,
+        seatingCapacity: trip.seatingCapacity,
         availableSeats,
+        availableSeatNumbers,
+        occupiedSeatNumbers,
       });
     }
 

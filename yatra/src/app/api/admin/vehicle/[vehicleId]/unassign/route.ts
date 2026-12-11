@@ -3,6 +3,7 @@ import { auth } from "../../../../../../../src/auth";
 import connectDb from "../../../../../../../src/lib/db";
 
 import Booking from "../../../../../../../src/models/booking.models";
+import Trip from "../../../../../../../src/models/Trip.models";
 import Admin from "../../../../../../../src/models/admin.models";
 import Partner from "../../../../../../../src/models/partner.models";
 import Vehicle from "../../../../../../../src/models/vehicle.models";
@@ -116,12 +117,19 @@ export async function PATCH(
                 );
             }
 
-            const activeBooking = await Booking.findOne({
+            const activeTripIds = await Trip.find({
                 vehicleId: vehicle._id,
-                rideStatus: {
-                    $in: ["pending", "accepted", "started"],
-                },
-            }).session(dbSession);
+                status: { $in: ["scheduled", "running"] },
+            })
+                .session(dbSession)
+                .distinct("_id");
+
+            const activeBooking = activeTripIds.length
+                ? await Booking.findOne({
+                      tripId: { $in: activeTripIds },
+                      bookingStatus: "confirmed",
+                  }).session(dbSession)
+                : null;
 
             if (activeBooking) {
                 await dbSession.abortTransaction();

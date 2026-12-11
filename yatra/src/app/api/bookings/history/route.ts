@@ -9,7 +9,7 @@
 import connectDb from "../../../../../src/lib/db";
 import Booking from "../../../../../src/models/booking.models";
 import Trip from "../../../../../src/models/Trip.models";
-import Partner from "../../../../../src/models/partner.models";
+import { findPartnerBySessionId, getPartnerIdentityIds } from "../../../../../src/lib/partnerAuth";
 import { auth } from "../../../../../src/auth";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -32,9 +32,12 @@ export async function GET(req: NextRequest) {
         }
 
         else if (session.user.role === "partner") {
-            // Include tickets booked by the partner personally.
+            const partner = await findPartnerBySessionId(session.user.id);
+            const partnerIdentityIds = getPartnerIdentityIds(partner, session.user.id);
+
+            // Include tickets booked by the partner personally (before or after approval).
             const ownBookingsPromise = Booking.find({
-                userId: session.user.id,
+                userId: { $in: partnerIdentityIds },
             })
                 .populate({ path: "boardStopId", select: "name city" })
                 .populate({ path: "alightStopId", select: "name city" })
@@ -45,10 +48,6 @@ export async function GET(req: NextRequest) {
                 .sort({ createdAt: -1 });
 
             // Also include passenger bookings on trips operated by this partner.
-            const partner = await Partner.findOne({
-                userId: session.user.id,
-            });
-
             let vehicleBookings: any[] = [];
 
             if (partner?.assignedVehicleId) {
@@ -102,6 +101,7 @@ export async function GET(req: NextRequest) {
             alightStopName: b.alightStopId?.name,
             passengers: b.passengers,
             seatsBooked: b.seatsBooked,
+            seatNumbers: b.seatNumbers ?? [],
             distanceKm: b.distanceKm,
             farePerPassenger: b.farePerPassenger,
             totalFare: b.totalFare,

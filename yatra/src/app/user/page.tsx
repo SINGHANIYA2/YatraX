@@ -776,7 +776,15 @@ function ProfileSection() {
 // Booking card (shared between upcoming + history lists)
 
 
-function BookingCard({ booking }: { booking: BookingItem }) {
+function BookingCard({
+  booking,
+  onCancel,
+  cancellingId,
+}: {
+  booking: BookingItem;
+  onCancel?: (id: string) => void;
+  cancellingId?: string | null;
+}) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
       <div className="h-11 w-11 rounded-xl bg-secondary flex items-center justify-center shrink-0">
@@ -818,21 +826,41 @@ function BookingCard({ booking }: { booking: BookingItem }) {
 
       <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 sm:gap-1 sm:text-right shrink-0">
         <p className="font-semibold text-foreground">₹{booking.fare}</p>
-        <a
-          href={`/api/bookings/${booking.id}/ticket`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-xs font-medium text-primary hover:text-primary-hover flex items-center gap-0.5 cursor-pointer"
-        >
-          {booking.status === "upcoming" ? "View ticket" : "View details"}
-          <ChevronRight size={13} />
-        </a>
+        <div className="flex items-center gap-3">
+          {booking.status === "upcoming" && onCancel && (
+            <button
+              type="button"
+              onClick={() => onCancel(booking.id)}
+              disabled={cancellingId === booking.id}
+              className="text-xs font-medium text-destructive hover:underline disabled:opacity-50 cursor-pointer"
+            >
+              {cancellingId === booking.id ? "Cancelling..." : "Cancel"}
+            </button>
+          )}
+          <a
+            href={`/api/bookings/${booking.id}/ticket`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-medium text-primary hover:text-primary-hover flex items-center gap-0.5 cursor-pointer"
+          >
+            {booking.status === "upcoming" ? "View ticket" : "View details"}
+            <ChevronRight size={13} />
+          </a>
+        </div>
       </div>
     </div>
   );
 }
 
-function BookingList({ items }: { items: BookingItem[] }) {
+function BookingList({
+  items,
+  onCancel,
+  cancellingId,
+}: {
+  items: BookingItem[];
+  onCancel?: (id: string) => void;
+  cancellingId?: string | null;
+}) {
   if (items.length === 0) {
     return (
       <div className="rounded-2xl border border-border bg-card p-10 text-center">
@@ -847,7 +875,12 @@ function BookingList({ items }: { items: BookingItem[] }) {
   return (
     <div className="space-y-4">
       {items.map((b) => (
-        <BookingCard key={b.id} booking={b} />
+        <BookingCard
+          key={b.id}
+          booking={b}
+          onCancel={onCancel}
+          cancellingId={cancellingId}
+        />
       ))}
     </div>
   );
@@ -861,6 +894,25 @@ export default function UserDashboardProfilePage() {
   const [tab, setTab] = useState<TabKey>("profile");
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [bookingsLoading, setBookingsLoading] = useState(true);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
+  const handleCancelBooking = async (bookingId: string) => {
+    try {
+      setCancellingId(bookingId);
+      const { data } = await axios.post(`/api/bookings/${bookingId}/cancel`);
+      if (data.success) {
+        setBookings((prev) =>
+          prev.map((b) =>
+            b.id === bookingId ? { ...b, status: "cancelled" } : b
+          )
+        );
+      }
+    } catch (error) {
+      console.log("Failed to cancel booking:", error);
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   useEffect(() => {
     const fetchBookings = async () => {
@@ -895,7 +947,9 @@ export default function UserDashboardProfilePage() {
               time: departure
                 ? departure.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
                 : "-",
-              seat: `${b.seatsBooked}`,
+              seat: Array.isArray(b.seatNumbers) && b.seatNumbers.length > 0
+                ? b.seatNumbers.join(", ")
+                : `${b.seatsBooked}`,
               fare: b.totalFare,
               status,
             };
@@ -970,7 +1024,11 @@ export default function UserDashboardProfilePage() {
           bookingsLoading ? (
             <div className="text-center py-16 text-sm text-muted-foreground">Loading your bookings…</div>
           ) : (
-            <BookingList items={upcoming} />
+            <BookingList
+              items={upcoming}
+              onCancel={handleCancelBooking}
+              cancellingId={cancellingId}
+            />
           )
         )}
         {tab === "history" && (

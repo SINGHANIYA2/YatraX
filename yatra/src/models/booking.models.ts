@@ -19,6 +19,7 @@ export interface IBooking extends Document {
 
   passengers: IBookingPassenger[];
   seatsBooked: number;
+  seatNumbers: number[];
 
   distanceKm: number;
   farePerPassenger: number;
@@ -80,6 +81,7 @@ const BookingSchema = new Schema<IBooking>(
     ],
 
     seatsBooked: { type: Number, required: true },
+    seatNumbers: { type: [Number], default: [] },
 
     distanceKm: { type: Number, required: true },
     farePerPassenger: { type: Number, required: true },

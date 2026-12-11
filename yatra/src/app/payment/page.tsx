@@ -25,6 +25,7 @@ type OrderInfo = {
     boardStopName?: string
     alightStopName?: string
     seatsBooked: number
+    seatNumbers?: number[]
     farePerPassenger: number
     totalFare: number
     paymentStatus: string
@@ -250,6 +251,12 @@ function PaymentPageContent() {
                 <span className="text-muted-foreground">Passengers</span>
                 <span>{order.booking.seatsBooked}</span>
               </div>
+              {order.booking.seatNumbers && order.booking.seatNumbers.length > 0 && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted-foreground">Seats</span>
+                  <span className="font-medium">{order.booking.seatNumbers.join(', ')}</span>
+                </div>
+              )}
               <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">Fare / passenger</span>
                 <span>₹{order.booking.farePerPassenger}</span>

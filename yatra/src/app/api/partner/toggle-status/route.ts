@@ -1,5 +1,6 @@
 import connectDb from "../../../../../src/lib/db";
 import Partner from "../../../../../src/models/partner.models";
+import { findPartnerBySessionId } from "../../../../../src/lib/partnerAuth";
 import { auth } from "../../../../../src/auth";
 import { NextRequest, NextResponse } from "next/server";
 import Vehicle from "../../../../../src/models/vehicle.models";
@@ -26,21 +27,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (session.user.role !== "partner" || session.user.id !== partnerId) {
+    const resolvedPartner = await findPartnerBySessionId(session.user.id);
+    const isSelfPartner =
+      session.user.role === "partner" &&
+      (session.user.id === partnerId ||
+        resolvedPartner?._id?.toString() === partnerId ||
+        resolvedPartner?.userId?.toString() === partnerId);
+
+    if (!isSelfPartner) {
       return NextResponse.json(
         { success: false, message: "You can only update your own status" },
         { status: 403 }
       );
     }
 
-    const partner = await Partner.findOneAndUpdate(
-      { userId: partnerId },
-      {
-        isOnline,
-        lastSeen: new Date(),
-      },
-      { new: true }
-    );
+    const partner = resolvedPartner
+      ? await Partner.findByIdAndUpdate(
+          resolvedPartner._id,
+          {
+            isOnline,
+            lastSeen: new Date(),
+          },
+          { new: true }
+        )
+      : null;
 
     if (!partner) {
       return NextResponse.json(

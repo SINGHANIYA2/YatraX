@@ -3,7 +3,7 @@
 import connectDb from "../../../../../../src/lib/db";
 import Trip from "../../../../../../src/models/Trip.models";
 import Vehicle from "../../../../../../src/models/vehicle.models";
-import Partner from "../../../../../../src/models/partner.models";
+import { findPartnerBySessionId } from "../../../../../../src/lib/partnerAuth";
 import { auth } from "../../../../../../src/auth";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -35,7 +35,7 @@ export async function POST(
 
     // Only the partner assigned to this trip's vehicle (or an admin) can start it.
     if (session.user.role === "partner") {
-      const partner = await Partner.findOne({ userId: session.user.id });
+      const partner = await findPartnerBySessionId(session.user.id);
       if (!partner || partner.assignedVehicleId?.toString() !== trip.vehicleId.toString()) {
         return NextResponse.json(
           { success: false, message: "You are not assigned to this trip's vehicle" },

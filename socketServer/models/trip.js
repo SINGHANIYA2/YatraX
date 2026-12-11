@@ -20,6 +20,7 @@ const TripSchema = new Schema(
     arrivalDateTime: { type: Date, required: true },
     seatingCapacity: { type: Number, required: true },
     segmentOccupancy: { type: [Number], default: [] },
+    segmentSeats: { type: [[Number]], default: [] },
     status: {
       type: String,
       enum: ["scheduled", "running", "completed", "cancelled"],

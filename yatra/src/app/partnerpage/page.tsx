@@ -825,7 +825,10 @@ function BookingHistoryTab() {
                   {b.boardStopName} → {b.alightStopName}
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {b.seatsBooked} passenger{b.seatsBooked !== 1 ? "s" : ""} ·{" "}
+                  {b.seatsBooked} passenger{b.seatsBooked !== 1 ? "s" : ""}
+                  {Array.isArray(b.seatNumbers) && b.seatNumbers.length > 0
+                    ? ` · Seat${b.seatNumbers.length > 1 ? "s" : ""} ${b.seatNumbers.join(", ")}`
+                    : ""} ·{" "}
                   {b.departureDateTime
                     ? new Date(b.departureDateTime).toLocaleString("en-IN")
                     : new Date(b.createdAt).toLocaleDateString("en-IN")}

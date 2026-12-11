@@ -4,10 +4,11 @@ import Admin from "../../../../../src/models/admin.models";
 import Booking from "../../../../../src/models/booking.models";
 import Partner from "../../../../../src/models/partner.models";
 import Vehicle from "../../../../../src/models/vehicle.models";
+import Trip from "../../../../../src/models/Trip.models";
 import PartnerApplication from "../../../../../src/models/partnerApplication.models";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
     try {
         await connectDb();
 
@@ -137,22 +138,37 @@ export async function GET(req: NextRequest) {
             status: "pending",
         });
 
+        const adminVehicleIds = await Vehicle.find({
+            adminId: admin._id,
+        }).distinct("_id");
+
+        const adminTripIds = await Trip.find({
+            $or: [
+                { adminId: admin._id },
+                { vehicleId: { $in: adminVehicleIds } },
+            ],
+        }).distinct("_id");
+
+        const revenueMatch = {
+            tripId: { $in: adminTripIds },
+            paymentStatus: "paid",
+            bookingStatus: { $ne: "cancelled" },
+        };
+
         // revenue
         const revenue = await Booking.aggregate([
             {
-                $match: {
-                    paymentStatus: "paid",
-                },
+                $match: revenueMatch,
             },
             {
                 $group: {
                     _id: null,
                     totalRevenue: {
-                        $sum: "$fare",
+                        $sum: { $ifNull: ["$totalFare", 0] },
                     },
 
                     averageFare: {
-                        $avg: "$fare",
+                        $avg: { $ifNull: ["$totalFare", 0] },
                     },
                 },
             },
@@ -160,9 +176,16 @@ export async function GET(req: NextRequest) {
 
         const monthlyRevenue = await Booking.aggregate([
             {
+                $match: revenueMatch,
+            },
+            {
+                $addFields: {
+                    effectiveDate: { $ifNull: ["$paidAt", "$createdAt"] },
+                },
+            },
+            {
                 $match: {
-                    paymentStatus: "paid",
-                    actualEndAt: {
+                    effectiveDate: {
                         $gte: monthStart,
                     },
                 },
@@ -171,7 +194,7 @@ export async function GET(req: NextRequest) {
                 $group: {
                     _id: null,
                     revenue: {
-                        $sum: "$fare",
+                        $sum: { $ifNull: ["$totalFare", 0] },
                     },
                 },
             },
@@ -179,9 +202,16 @@ export async function GET(req: NextRequest) {
 
         const todayRevenue = await Booking.aggregate([
             {
+                $match: revenueMatch,
+            },
+            {
+                $addFields: {
+                    effectiveDate: { $ifNull: ["$paidAt", "$createdAt"] },
+                },
+            },
+            {
                 $match: {
-                    paymentStatus: "paid",
-                    actualEndAt: {
+                    effectiveDate: {
                         $gte: today,
                     },
                 },
@@ -190,7 +220,7 @@ export async function GET(req: NextRequest) {
                 $group: {
                     _id: null,
                     revenue: {
-                        $sum: "$fare",
+                        $sum: { $ifNull: ["$totalFare", 0] },
                     },
                 },
             },
@@ -198,7 +228,7 @@ export async function GET(req: NextRequest) {
 
 
         // recent bookings
-        // const recentBookings = await Booking.find()
+        // const recentBookings = await Booking.find({ tripId: { $in: adminTripIds } })
         //     .sort({
         //         createdAt: -1,
         //     })
@@ -217,7 +247,7 @@ export async function GET(req: NextRequest) {
         //     });
 
         
-const recentBookings = await Booking.find()
+const recentBookings = await Booking.find({ tripId: { $in: adminTripIds } })
   .sort({ createdAt: -1 })
   .limit(5)
   .populate({

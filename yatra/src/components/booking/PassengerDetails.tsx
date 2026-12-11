@@ -7,11 +7,20 @@ import type { Gender, Passenger, TripSearchResult } from './types'
 type Props = {
   trip: TripSearchResult
   passengers: Passenger[]
+  selectedSeats: number[]
+  onToggleSeat: (seat: number) => void
   onAdd: (p: Passenger) => void
   onRemove: (id: string) => void
 }
 
-export default function PassengerDetails({ trip, passengers, onAdd, onRemove }: Props) {
+export default function PassengerDetails({
+  trip,
+  passengers,
+  selectedSeats,
+  onToggleSeat,
+  onAdd,
+  onRemove,
+}: Props) {
   const [name, setName] = useState('')
   const [age, setAge] = useState('')
   const [gender, setGender] = useState<Gender>('male')
@@ -95,6 +104,53 @@ export default function PassengerDetails({ trip, passengers, onAdd, onRemove }: 
             {passengers.length} / {trip.availableSeats}
           </span>
         </div>
+
+        {(trip.seatingCapacity ?? 0) > 0 && (
+          <div className="rounded-xl border border-border bg-background p-3 mb-3">
+            <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
+              <span>
+                Seats for {trip.boardStopName} → {trip.alightStopName}
+              </span>
+              {selectedSeats.length > 0 && (
+                <span className="font-medium text-primary">
+                  Selected: {selectedSeats.join(', ')}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {Array.from({ length: trip.seatingCapacity ?? 0 }, (_, idx) => idx + 1).map(
+                (seat) => {
+                  const isAvailable = trip.availableSeatNumbers
+                    ? trip.availableSeatNumbers.includes(seat)
+                    : true
+                  const isSelected = selectedSeats.includes(seat)
+                  return (
+                    <button
+                      key={seat}
+                      type="button"
+                      disabled={!isAvailable}
+                      onClick={() => onToggleSeat(seat)}
+                      className={`h-8 rounded-lg text-xs font-semibold border transition-colors ${
+                        !isAvailable
+                          ? 'bg-secondary/50 text-muted-foreground/50 border-border cursor-not-allowed line-through'
+                          : isSelected
+                          ? 'bg-primary text-primary-foreground border-primary cursor-pointer'
+                          : 'bg-card text-foreground border-border hover:border-primary/60 cursor-pointer'
+                      }`}
+                      title={
+                        isAvailable
+                          ? `Seat ${seat} — available on this leg`
+                          : `Seat ${seat} — booked on an overlapping stop`
+                      }
+                    >
+                      S{seat}
+                    </button>
+                  )
+                }
+              )}
+            </div>
+          </div>
+        )}
 
         {passengers.length === 0 && (
           <p className="text-sm text-muted-foreground py-4 text-center">

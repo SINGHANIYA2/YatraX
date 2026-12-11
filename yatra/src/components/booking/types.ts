@@ -10,6 +10,7 @@ export interface Passenger {
 // One row returned by GET /api/trip/search
 export interface TripSearchResult {
   tripId: string
+  tripStatus?: string
   vehicleType: 'bike' | 'auto' | 'cab' | 'bus'
   iconKey: string
   brand?: string
@@ -21,11 +22,15 @@ export interface TripSearchResult {
   alightStopName: string
   boardIndex: number
   alightIndex: number
+  stopNames?: string[]
 
   departureDateTime: string
   arrivalDateTime: string
 
   distanceKm: number
   farePerPassenger: number
+  seatingCapacity?: number
   availableSeats: number
+  availableSeatNumbers?: number[]
+  occupiedSeatNumbers?: number[]
 }

@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { auth } from "../../../../../src/auth"; // your root auth.ts (NextAuth v5 — exports handlers, signIn, signOut, auth)
 import connectDb from "../../../../../src/lib/db";
 import Vehicle, { IVehicle } from "../../../../../src/models/vehicle.models";
-import Partner, { IPartner } from "../../../../../src/models/partner.models";
+import { findPartnerBySessionId } from "../../../../../src/lib/partnerAuth";
 
 export async function GET(req: NextRequest,{ params }: { params: Promise<{ vehicleId: string }> }) {
   try {
@@ -39,9 +39,9 @@ export async function GET(req: NextRequest,{ params }: { params: Promise<{ vehic
 
     
     if (session.user.role === "partner") {
-      const partner = await Partner.findOne({ userId: session.user.id }).lean<IPartner>();
+      const partner = await findPartnerBySessionId(session.user.id);
 
-      if (!partner ||!partner.assignedVehicleId || partner.assignedVehicleId.toString() !== vehicleId) {
+      if (!partner || !partner.assignedVehicleId || partner.assignedVehicleId.toString() !== vehicleId) {
         return NextResponse.json(
           { message: "You are not assigned to this vehicle" },
           { status: 403 }

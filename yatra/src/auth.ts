@@ -33,11 +33,12 @@ export const {
             },
 
             async authorize(credentials) {
-                const email = credentials?.email as string;
+                const rawEmail = (credentials?.email as string | undefined)?.trim();
+                const normalizedEmail = rawEmail?.toLowerCase();
 
                 const password = credentials?.password as string;
 
-                if (!email || !password) {
+                if (!rawEmail || !password) {
                     throw Error(
                         "Missing required Details"
                     );
@@ -45,9 +46,20 @@ export const {
 
                 await connectDb();
 
+                type AuthAccount = {
+                    _id: { toString(): string };
+                    email: string;
+                    name: string;
+                    password?: string;
+                    isEmailVerified?: boolean;
+                    isPhoneVerified?: boolean;
+                    profileComplete?: boolean;
+                    userId?: unknown;
+                };
+
                 // ADMIN
-                let account = await Admin.findOne({
-                        email,
+                let account: AuthAccount | null = await Admin.findOne({
+                        email: { $in: [rawEmail, normalizedEmail] },
                     });
 
                 let role = "admin";
@@ -68,7 +80,7 @@ export const {
                 if (!account) {
                     account =
                         await Partner.findOne({
-                            email,
+                            email: { $in: [rawEmail, normalizedEmail] },
                         });
 
                     role = "partner";
@@ -78,7 +90,7 @@ export const {
                 if (!account) {
                     account =
                         await User.findOne({
-                            email,
+                            email: { $in: [rawEmail, normalizedEmail] },
                         });
 
                     role = "user";
@@ -90,10 +102,26 @@ export const {
                     );
                 }
 
+                // Existing deployed Partner documents may not have `password`
+                // populated yet — fall back to the linked User's password hash.
+                let passwordHash: string | undefined = account.password;
+                if (!passwordHash && role === "partner") {
+                    const linkedUser = account.userId
+                        ? await User.findById(account.userId).select("password")
+                        : await User.findOne({ email: { $in: [rawEmail, normalizedEmail] } }).select("password");
+                    passwordHash = linkedUser?.password;
+                }
+
+                if (!passwordHash) {
+                    throw Error(
+                        "Password is not set for this account. Please sign in with Google or reset your password."
+                    );
+                }
+
                 const isMatched =
                     await bcrypt.compare(
                         password,
-                        account.password
+                        passwordHash
                     );
 
                 if (!isMatched) {

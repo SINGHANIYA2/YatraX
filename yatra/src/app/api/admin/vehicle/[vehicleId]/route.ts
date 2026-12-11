@@ -4,6 +4,7 @@ import { auth } from "../../../../../../src/auth";
 
 import Admin from "../../../../../../src/models/admin.models";
 import Booking from "../../../../../../src/models/booking.models";
+import Trip from "../../../../../../src/models/Trip.models";
 
 import { NextRequest, NextResponse } from "next/server";
 import Vehicle from "../../../../../../src/models/vehicle.models";
@@ -109,16 +110,19 @@ export async function DELETE(
                 );
             }
 
-            const activeBooking = await Booking.findOne({
+            const activeTripIds = await Trip.find({
                 vehicleId: vehicle._id,
-                rideStatus: {
-                    $in: [
-                        "pending",
-                        "accepted",
-                        "started",
-                    ],
-                },
-            }).session(dbSession);
+                status: { $in: ["scheduled", "running"] },
+            })
+                .session(dbSession)
+                .distinct("_id");
+
+            const activeBooking = activeTripIds.length
+                ? await Booking.findOne({
+                      tripId: { $in: activeTripIds },
+                      bookingStatus: "confirmed",
+                  }).session(dbSession)
+                : null;
 
             if (activeBooking) {
                 await dbSession.abortTransaction();

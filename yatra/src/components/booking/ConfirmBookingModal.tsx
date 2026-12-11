@@ -8,6 +8,7 @@ type Props = {
   open: boolean
   trip: TripSearchResult
   passengers: Passenger[]
+  selectedSeats?: number[]
   fare: number
   submitting?: boolean
   errorMessage?: string
@@ -19,6 +20,7 @@ export default function ConfirmBookingModal({
   open,
   trip,
   passengers,
+  selectedSeats = [],
   fare,
   submitting,
   errorMessage,
@@ -73,6 +75,12 @@ export default function ConfirmBookingModal({
                 <span className="text-muted-foreground">Departure</span>
                 <span>{new Date(trip.departureDateTime).toLocaleString('en-IN')}</span>
               </div>
+              {selectedSeats.length > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Seats</span>
+                  <span className="font-medium">{selectedSeats.join(', ')}</span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-border pt-3 mb-4">

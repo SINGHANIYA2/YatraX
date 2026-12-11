@@ -107,6 +107,8 @@ export async function PATCH(
                 );
             }
 
+            const applicantUser = await User.findById(application.userId).select("password");
+
             let partner;
             try {
                 partner = await Partner.create({
@@ -118,6 +120,7 @@ export async function PATCH(
                     name: application.name,
                     phone: application.phone,
                     email: application.email,
+                    password: applicantUser?.password,
 
                     dob: application.dob,
                     gender: application.gender,

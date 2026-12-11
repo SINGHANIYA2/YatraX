@@ -1,5 +1,5 @@
 import connectDb from "../../../../../src/lib/db";
-import Partner from "../../../../../src/models/partner.models";
+import { findPartnerBySessionId } from "../../../../../src/lib/partnerAuth";
 import { auth } from "../../../../../src/auth";
 import { NextRequest, NextResponse } from "next/server";
 import Trip from "../../../../../src/models/Trip.models";
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const partner = await Partner.findOne({ userId: session.user.id });
+    const partner = await findPartnerBySessionId(session.user.id);
 
     if (!partner || !partner.assignedVehicleId) {
       return NextResponse.json({ success: true, trips: [] }, { status: 200 });

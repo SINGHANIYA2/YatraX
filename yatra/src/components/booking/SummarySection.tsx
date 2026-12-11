@@ -9,11 +9,12 @@ type PaymentMethod = 'upi' | 'card' | 'wallet' | 'netbanking'
 type Props = {
   trip: TripSearchResult
   passengers: Passenger[]
+  selectedSeats?: number[]
   onBook: (paymentMethod: PaymentMethod) => void
   booking?: boolean
 }
 
-export default function SummarySection({ trip, passengers, onBook, booking }: Props) {
+export default function SummarySection({ trip, passengers, selectedSeats = [], onBook, booking }: Props) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi')
 
   const Icon = ICON_MAP[trip.iconKey] ?? ICON_MAP.bus
@@ -65,6 +66,14 @@ export default function SummarySection({ trip, passengers, onBook, booking }: Pr
           <span className="text-muted-foreground">Passengers</span>
           <span className="text-right">{passengers.length}</span>
         </div>
+        {selectedSeats.length > 0 && (
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">Seats</span>
+            <span className="text-right font-medium">
+              {selectedSeats.join(', ')}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="border-y border-border py-4 mb-6">

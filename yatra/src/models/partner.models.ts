@@ -19,6 +19,7 @@ export interface IPartner extends Document {
   name: string;
   phone: string;
   email: string;
+  password?: string;
   role: string;
 
   dob?: Date;
@@ -167,6 +168,10 @@ const PartnerSchema = new Schema(
       type: String,
       lowercase: true,
       trim: true,
+    },
+
+    password: {
+      type: String,
     },
 
     role: {

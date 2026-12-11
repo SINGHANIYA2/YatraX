@@ -33,12 +33,15 @@ export async function POST(req: NextRequest) {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const account =
-            (await User.findOne({ email: normalizedEmail })) ||
-            (await Admin.findOne({ email: normalizedEmail })) ||
-            (await Partner.findOne({ email: normalizedEmail }));
+        const [userAccount, adminAccount, partnerAccount] = await Promise.all([
+            User.findOne({ email: normalizedEmail }),
+            Admin.findOne({ email: normalizedEmail }),
+            Partner.findOne({ email: normalizedEmail }),
+        ]);
 
-        if (!account) {
+        const primaryAccount = userAccount || adminAccount || partnerAccount;
+
+        if (!primaryAccount) {
             return NextResponse.json(
                 {
                     success: false,
@@ -50,13 +53,14 @@ export async function POST(req: NextRequest) {
 
         const hashedPassword = await bcrypt.hash(password.trim(), 10);
 
-        account.password = hashedPassword;
-
-        // Defensive cleanup — in case verify step didn't already clear these
-        account.emailOtp = undefined;
-        account.emailOtpExpiresAt = undefined;
-
-        await account.save();
+        for (const acc of [userAccount, adminAccount, partnerAccount]) {
+            if (!acc) continue;
+            acc.password = hashedPassword;
+            // Defensive cleanup — in case verify step didn't already clear these
+            acc.emailOtp = undefined;
+            acc.emailOtpExpiresAt = undefined;
+            await acc.save();
+        }
 
         return NextResponse.json(
             {

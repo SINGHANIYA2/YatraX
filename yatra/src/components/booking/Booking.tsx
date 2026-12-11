@@ -1,4 +1,3 @@
-/* eslint-disable react/jsx-no-undef */
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -30,6 +29,7 @@ function Booking() {
 
   const [selectedTrip, setSelectedTrip] = useState<TripSearchResult | null>(null)
   const [passengers, setPassengers] = useState<Passenger[]>([])
+  const [selectedSeats, setSelectedSeats] = useState<number[]>([])
 
   const [showConfirm, setShowConfirm] = useState(false)
   const [confirmMethod, setConfirmMethod] = useState<PaymentMethod>('upi')
@@ -46,6 +46,7 @@ function Booking() {
     setSearchError('')
     setSelectedTrip(null)
     setPassengers([])
+    setSelectedSeats([])
     
     console.log("searching....")
     try {
@@ -55,11 +56,14 @@ function Booking() {
 
       setResults(data.trips ?? [])
       console.log("trip data : ", data.trips)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.log('Trip search failed:', err)
       setResults([])
+      const message = axios.isAxiosError<{ message?: string }>(err)
+        ? err.response?.data?.message
+        : undefined
       setSearchError(
-        err?.response?.data?.message || 'Could not search trips right now. Please try again.'
+        message || 'Could not search trips right now. Please try again.'
       )
     } finally {
       setSearching(false)
@@ -70,11 +74,48 @@ function Booking() {
     console.log("trip data : ", trip)
     setSelectedTrip(trip)
     setPassengers([])
+    setSelectedSeats([])
     setBookingError('')
   }
 
-  const handleAddPassenger = (p: Passenger) => setPassengers((prev) => [...prev, p])
-  const handleRemovePassenger = (id: string) => setPassengers((prev) => prev.filter((p) => p.id !== id))
+  const handleAddPassenger = (p: Passenger) => {
+    setPassengers((prev) => {
+      const next = [...prev, p]
+      if (selectedTrip?.availableSeatNumbers?.length) {
+        setSelectedSeats((prevSeats) => {
+          if (prevSeats.length >= next.length) return prevSeats
+          const free = selectedTrip.availableSeatNumbers!.filter(
+            (s) => !prevSeats.includes(s)
+          )
+          if (free.length === 0) return prevSeats
+          return [...prevSeats, free[0]].sort((a, b) => a - b)
+        })
+      }
+      return next
+    })
+  }
+
+  const handleRemovePassenger = (id: string) => {
+    setPassengers((prev) => {
+      const next = prev.filter((p) => p.id !== id)
+      setSelectedSeats((prevSeats) => prevSeats.slice(0, next.length))
+      return next
+    })
+  }
+
+  const handleToggleSeat = (seat: number) => {
+    if (!selectedTrip?.availableSeatNumbers?.includes(seat)) return
+    setSelectedSeats((prev) => {
+      if (prev.includes(seat)) {
+        return prev.filter((s) => s !== seat)
+      }
+      const targetCount = Math.max(passengers.length, 1)
+      if (prev.length < targetCount) {
+        return [...prev, seat].sort((a, b) => a - b)
+      }
+      return [...prev.slice(0, targetCount - 1), seat].sort((a, b) => a - b)
+    })
+  }
 
   const fare = useMemo(() => (selectedTrip ? selectedTrip.farePerPassenger * Math.max(passengers.length, 1) : 0),
     [selectedTrip, passengers.length]
@@ -103,14 +144,19 @@ function Booking() {
           age: Number(p.age),
           gender: p.gender,
         })),
+        selectedSeats:
+          selectedSeats.length === passengers.length ? selectedSeats : undefined,
         paymentMethod: confirmMethod,
       })
 
       router.push(`/payment?bookingId=${data.booking.id}`)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.log('Booking create failed:', err)
+      const message = axios.isAxiosError<{ message?: string }>(err)
+        ? err.response?.data?.message
+        : undefined
       setBookingError(
-        err?.response?.data?.message || 'Could not create your booking. Please try again.'
+        message || 'Could not create your booking. Please try again.'
       )
       setSubmitting(false)
       return
@@ -214,6 +260,8 @@ function Booking() {
               <PassengerDetails
                 trip={selectedTrip}
                 passengers={passengers}
+                selectedSeats={selectedSeats}
+                onToggleSeat={handleToggleSeat}
                 onAdd={handleAddPassenger}
                 onRemove={handleRemovePassenger}
               />
@@ -221,6 +269,7 @@ function Booking() {
               <SummarySection
                 trip={selectedTrip}
                 passengers={passengers}
+                selectedSeats={selectedSeats}
                 onBook={handleBook}
                 booking={submitting}
               />
@@ -234,6 +283,7 @@ function Booking() {
           open={showConfirm}
           trip={selectedTrip}
           passengers={passengers}
+          selectedSeats={selectedSeats}
           fare={fare}
           submitting={submitting}
           errorMessage={bookingError}

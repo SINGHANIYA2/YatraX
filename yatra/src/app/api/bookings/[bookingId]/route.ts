@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import { auth } from "../../../../../src/auth";
 import connectDb from "../../../../../src/lib/db";
 import Booking from "../../../../../src/models/booking.models";
-import Partner from "../../../../../src/models/partner.models";
+import { findPartnerBySessionId, getPartnerIdentityIds } from "../../../../../src/lib/partnerAuth";
 
 export async function GET(
     req: NextRequest,
@@ -32,53 +32,69 @@ export async function GET(
             );
         }
 
-        const booking: any = await Booking.findById(bookingId)
+        type PopulatedBookingDoc = {
+            _id: unknown;
+            userId?: { _id?: unknown } | unknown;
+            boardStopId?: unknown;
+            alightStopId?: unknown;
+            seatsBooked: number;
+            seatNumbers?: number[];
+            distanceKm?: number;
+            farePerPassenger?: number;
+            totalFare: number;
+            paymentStatus: string;
+            bookingStatus: string;
+            createdAt: Date;
+            paidAt?: Date;
+            cancelledAt?: Date;
+            tripId?: {
+                status?: string;
+                departureDateTime?: Date;
+                arrivalDateTime?: Date;
+                vehicleId?: {
+                    _id?: unknown;
+                    currentLatitude?: number | null;
+                    currentLongitude?: number | null;
+                    isOnline?: boolean;
+                    assignedPartnerId?: {
+                        _id?: unknown;
+                        isOnline?: boolean;
+                    } | null;
+                } | null;
+                routeId?: {
+                    locations?: unknown[];
+                    distanceInKm?: number;
+                    estimatedDurationInMinutes?: number;
+                } | null;
+            } | null;
+        };
+
+        const booking = (await Booking.findById(bookingId)
+            .populate({ path: "boardStopId", select: "name city state latitude longitude" })
+            .populate({ path: "alightStopId", select: "name city state latitude longitude" })
             .populate({
-                path: "partnerId",
-                select: `
-                    name
-                    phone
-                    averageRating
-                    profilePhoto
-                    currentLatitude
-                    currentLongitude
-                    isOnline
-                    userId
-                `,
+                path: "tripId",
+                select: "departureDateTime arrivalDateTime status stops routeId vehicleId",
+                populate: [
+                    {
+                        path: "vehicleId",
+                        select: "vehicleNumber vehicleType brand model seatingCapacity availableSeats currentLatitude currentLongitude isOnline assignedPartnerId",
+                        populate: {
+                            path: "assignedPartnerId",
+                            select: "name phone averageRating profilePhoto isOnline userId",
+                        },
+                    },
+                    {
+                        path: "routeId",
+                        select: "distanceInKm estimatedDurationInMinutes geometry locations",
+                        populate: {
+                            path: "locations",
+                            select: "name city latitude longitude",
+                        },
+                    },
+                ],
             })
-            .populate({
-                path: "vehicleId",
-                select: `
-                    vehicleNumber
-                    vehicleType
-                    brand
-                    model
-                    seatingCapacity
-                    availableSeats
-                `,
-            })
-            .populate({
-                path: "source",
-                select: "name city state latitude longitude",
-            })
-            .populate({
-                path: "destination",
-                select: "name city state latitude longitude",
-            })
-            .populate({
-                path: "routeId",
-                select: `
-                    distanceInKm
-                    estimatedDurationInMinutes
-                    geometry
-                    locations
-                `,
-                populate: {
-                    path: "locations",
-                    select: "name city latitude longitude",
-                },
-            })
-            .lean();
+            .lean()) as PopulatedBookingDoc | null;
 
         if (!booking) {
             return NextResponse.json(
@@ -90,50 +106,36 @@ export async function GET(
         const userId = String(session.user.id);
         const role = session.user.role;
 
-        // Booking owner
         const bookingUserId = String(
-            booking.userId?._id ?? booking.userId ?? ""
+            (booking.userId && typeof booking.userId === "object" && "_id" in booking.userId
+                ? booking.userId._id
+                : booking.userId) ?? ""
         );
 
-        const isOwner = bookingUserId === userId;
-
-        // Admin access
+        let isOwner = bookingUserId === userId;
         const isAdmin = role === "admin";
-
-        // Partner access: assigned vehicle or partner attached to booking
         let isAssignedPartner = false;
 
         if (role === "partner") {
-            const partner = await Partner.findOne({
-                userId: userId,
-            })
-                .select("_id assignedVehicleId")
-                .lean();
-
-            const partnerRecord = Array.isArray(partner)
-                ? partner[0]
-                : partner;
+            const partnerRecord = await findPartnerBySessionId(userId);
+            isOwner = getPartnerIdentityIds(partnerRecord, userId).includes(bookingUserId);
 
             if (partnerRecord) {
+                const trip = booking.tripId;
                 const bookingVehicleId = String(
-                    booking.vehicleId?._id ??
-                    booking.vehicleId ??
-                    ""
+                    trip?.vehicleId?._id ?? trip?.vehicleId ?? ""
                 );
-
                 const assignedVehicleId = String(
                     partnerRecord.assignedVehicleId ?? ""
                 );
-
                 const bookingPartnerId = String(
-                    booking.partnerId?._id ??
-                    booking.partnerId ??
+                    trip?.vehicleId?.assignedPartnerId?._id ??
+                    trip?.vehicleId?.assignedPartnerId ??
                     ""
                 );
 
                 isAssignedPartner =
-                    (!!assignedVehicleId &&
-                        assignedVehicleId === bookingVehicleId) ||
+                    (!!assignedVehicleId && assignedVehicleId === bookingVehicleId) ||
                     bookingPartnerId === String(partnerRecord._id);
             }
         }
@@ -148,79 +150,47 @@ export async function GET(
             );
         }
 
-        const timeline: {
-            status: string;
-            time: Date | string;
-        }[] = [
-            {
-                status: "Booked",
-                time: booking.createdAt,
-            },
+        const trip = booking.tripId;
+        const vehicle = trip?.vehicleId;
+        const route = trip?.routeId;
+        const partner = vehicle?.assignedPartnerId;
+
+        const timeline: { status: string; time: Date | string }[] = [
+            { status: "Booked", time: booking.createdAt },
         ];
 
-        if (booking.acceptedAt) {
-            timeline.push({
-                status: "Accepted",
-                time: booking.acceptedAt,
-            });
+        if (booking.paidAt) {
+            timeline.push({ status: "Paid", time: booking.paidAt });
         }
-
-        if (booking.actualStartAt) {
-            timeline.push({
-                status: "Ride Started",
-                time: booking.actualStartAt,
-            });
-        }
-
-        if (booking.actualEndAt) {
-            timeline.push({
-                status: "Completed",
-                time: booking.actualEndAt,
-            });
-        }
-
         if (booking.cancelledAt) {
-            timeline.push({
-                status: "Cancelled",
-                time: booking.cancelledAt,
-            });
+            timeline.push({ status: "Cancelled", time: booking.cancelledAt });
         }
 
         timeline.sort(
-            (a, b) =>
-                new Date(a.time).getTime() -
-                new Date(b.time).getTime()
+            (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime()
         );
 
         const canCancel =
-            booking.rideStatus === "pending" ||
-            booking.rideStatus === "accepted";
+            booking.bookingStatus !== "cancelled" &&
+            trip?.status !== "completed" &&
+            trip?.status !== "cancelled";
 
         const canCallPartner =
-            booking.rideStatus !== "completed" &&
-            booking.rideStatus !== "cancelled";
+            booking.bookingStatus !== "cancelled" &&
+            trip?.status !== "completed" &&
+            trip?.status !== "cancelled";
 
         const canTrack =
-            booking.rideStatus === "accepted" ||
-            booking.rideStatus === "started";
+            booking.bookingStatus !== "cancelled" &&
+            trip?.status === "running";
 
         const partnerLocation =
-            canTrack && booking.partnerId
+            canTrack && vehicle
                 ? {
-                    latitude: booking.partnerId.currentLatitude,
-                    longitude: booking.partnerId.currentLongitude,
-                    isOnline: booking.partnerId.isOnline,
-                }
-                : null;
-
-        const rideDuration =
-            booking.actualEndAt && booking.actualStartAt
-                ? Math.floor(
-                    (
-                        new Date(booking.actualEndAt).getTime() -
-                        new Date(booking.actualStartAt).getTime()
-                    ) / 60000
-                )
+                      latitude: vehicle.currentLatitude,
+                      longitude: vehicle.currentLongitude,
+                      isOnline: vehicle.isOnline ?? partner?.isOnline ?? false,
+                  }
                 : null;
 
         return NextResponse.json(
@@ -232,30 +202,23 @@ export async function GET(
                 canCallPartner,
                 canTrack,
                 partnerLocation,
-
                 rideSummary: {
-                    status: booking.rideStatus,
+                    status: booking.bookingStatus === "cancelled" ? "cancelled" : (trip?.status ?? "scheduled"),
                     seatsBooked: booking.seatsBooked,
-                    scheduledStartAt: booking.scheduledStartAt,
-                    scheduledEndAt: booking.scheduledEndAt,
-                    actualStartAt: booking.actualStartAt,
-                    actualEndAt: booking.actualEndAt,
+                    seatNumbers: booking.seatNumbers ?? [],
+                    scheduledStartAt: trip?.departureDateTime ?? null,
+                    scheduledEndAt: trip?.arrivalDateTime ?? null,
                 },
-
                 routeSummary: {
-                    totalStops: booking.routeId?.locations?.length ?? 0,
-                    distance: booking.routeId?.distanceInKm ?? 0,
-                    estimatedDuration:
-                        booking.routeId?.estimatedDurationInMinutes ?? 0,
+                    totalStops: route?.locations?.length ?? 0,
+                    distance: booking.distanceKm ?? route?.distanceInKm ?? 0,
+                    estimatedDuration: route?.estimatedDurationInMinutes ?? 0,
                 },
-
-                rideDuration,
-
                 fareSummary: {
-                    baseFare: booking.fare,
+                    baseFare: booking.farePerPassenger ?? booking.totalFare,
                     tax: 0,
                     discount: 0,
-                    total: booking.fare,
+                    total: booking.totalFare,
                     paymentStatus: booking.paymentStatus,
                 },
             },

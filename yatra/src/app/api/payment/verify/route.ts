@@ -7,6 +7,7 @@
 import crypto from 'crypto'
 import connectDb from '../../../../../src/lib/db'
 import Booking from '../../../../../src/models/booking.models'
+import { findPartnerBySessionId, getPartnerIdentityIds } from '../../../../../src/lib/partnerAuth'
 import { auth } from '../../../../../src/auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotification } from '../../../../../src/lib/notify'
@@ -46,7 +47,15 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (booking.userId.toString() !== session.user.id) {
+    let isOwner = booking.userId.toString() === session.user.id
+    if (!isOwner && session.user.role === 'partner') {
+      const partner = await findPartnerBySessionId(session.user.id)
+      isOwner = getPartnerIdentityIds(partner, session.user.id).includes(
+        booking.userId.toString()
+      )
+    }
+
+    if (!isOwner) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized' },
         { status: 403 }

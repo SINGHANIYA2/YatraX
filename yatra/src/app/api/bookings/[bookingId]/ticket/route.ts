@@ -1,7 +1,7 @@
 import { auth } from "../../../../../../src/auth";
 import connectDb from "../../../../../../src/lib/db";
 import Booking from "../../../../../../src/models/booking.models";
-import Partner from "../../../../../../src/models/partner.models";
+import { findPartnerBySessionId, getPartnerIdentityIds } from "../../../../../../src/lib/partnerAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest,{ params }: { params: Promise<{ booki
         ""
     );
 
-    const isOwner = bookingUserId === sessionUserId;
+    let isOwner = bookingUserId === sessionUserId;
     const isAdmin = sessionRole === "admin";
 
     let isAuthorizedPartner = false;
@@ -70,11 +70,9 @@ export async function GET(req: NextRequest,{ params }: { params: Promise<{ booki
     };
 
     if (sessionRole === "partner") {
-      // auth.ts sets session.user.id to the Partner document's _id.
-      const partner = await Partner.findById(sessionUserId)
-        .select("_id userId assignedVehicleId")
-        .lean();
-      const partnerRecord = Array.isArray(partner) ? partner[0] : partner;
+      const partnerRecord = await findPartnerBySessionId(sessionUserId);
+      const partnerIdentityIds = getPartnerIdentityIds(partnerRecord, sessionUserId);
+      isOwner = partnerIdentityIds.includes(bookingUserId);
 
       const trip = booking.tripId as any;
       const vehicle = trip?.vehicleId;
@@ -285,7 +283,12 @@ export async function GET(req: NextRequest,{ params }: { params: Promise<{ booki
       f: bold,
     });
 
-    drawText(`${booking.seatsBooked}`, 220, y, {
+    const seatLabel =
+      Array.isArray(booking.seatNumbers) && booking.seatNumbers.length > 0
+        ? booking.seatNumbers.join(", ")
+        : `${booking.seatsBooked}`;
+
+    drawText(seatLabel, 220, y, {
       size: 10,
       f: bold,
     });

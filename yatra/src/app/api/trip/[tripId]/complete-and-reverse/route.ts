@@ -9,7 +9,11 @@
 import connectDb from "../../../../../../src/lib/db";
 import Trip from "../../../../../../src/models/Trip.models";
 import Vehicle from "../../../../../../src/models/vehicle.models";
-import Partner from "../../../../../../src/models/partner.models";
+import { findPartnerBySessionId } from "../../../../../../src/lib/partnerAuth";
+import {
+  buildEmptySegmentOccupancy,
+  buildEmptySegmentSeats,
+} from "../../../../../../src/lib/tripSeats";
 import { auth } from "../../../../../../src/auth";
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
@@ -54,7 +58,7 @@ export async function POST(req: NextRequest,{ params }: { params: Promise<{ trip
 
     // Ownership check — same as the plain start/complete routes
     if (session.user.role === "partner") {
-      const partner = await Partner.findOne({ userId: session.user.id });
+      const partner = await findPartnerBySessionId(session.user.id);
       if (!partner || partner.assignedVehicleId?.toString() !== trip.vehicleId.toString()) {
         return NextResponse.json(
           { success: false, message: "You are not assigned to this trip's vehicle" },
@@ -90,7 +94,8 @@ export async function POST(req: NextRequest,{ params }: { params: Promise<{ trip
       departureDateTime: now, // bus is already there, departs immediately
       arrivalDateTime: new Date(now.getTime() + durationMs),
       seatingCapacity: trip.seatingCapacity,
-      segmentOccupancy: new Array(Math.max(reversedStops.length - 1, 0)).fill(0),
+      segmentOccupancy: buildEmptySegmentOccupancy(reversedStops.length),
+      segmentSeats: buildEmptySegmentSeats(reversedStops.length),
       status: "running", // starts immediately — this IS the "start" action for the return leg
     });
 

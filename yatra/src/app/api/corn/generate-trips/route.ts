@@ -16,6 +16,10 @@ import TripSchedule from "../../../../../src/models/Tripschedule.models";
 import Trip from "../../../../../src/models/Trip.models";
 import Route from "../../../../../src/models/Route.models";
 import Vehicle from "../../../../../src/models/vehicle.models";
+import {
+  buildEmptySegmentOccupancy,
+  buildEmptySegmentSeats,
+} from "../../../../../src/lib/tripSeats";
 import { NextRequest, NextResponse } from "next/server";
 
 // How many days ahead to generate trips for a single run.
@@ -107,8 +111,9 @@ export async function GET(req: NextRequest) {
           departureDateTime,
           arrivalDateTime,
           seatingCapacity: vehicle.seatingCapacity,
-          // One zeroed counter per segment (gap between consecutive stops)
-          segmentOccupancy: new Array(Math.max(stops.length - 1, 0)).fill(0),
+          // One zeroed counter and seat array per segment (gap between consecutive stops)
+          segmentOccupancy: buildEmptySegmentOccupancy(stops.length),
+          segmentSeats: buildEmptySegmentSeats(stops.length),
           status: "scheduled",
         });
 

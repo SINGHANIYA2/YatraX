@@ -1,6 +1,7 @@
 import { auth } from "../../../../../src/auth";
 import connectDb from "../../../../../src/lib/db";
 import Booking from "../../../../../src/models/booking.models";
+import { findPartnerBySessionId, getPartnerIdentityIds } from "../../../../../src/lib/partnerAuth";
 import { NextResponse } from "next/server";
 
 export async function GET() {
@@ -16,7 +17,13 @@ export async function GET() {
       );
     }
 
-    const bookings = await Booking.find({ userId: session.user.id })
+    let userFilter: string | { $in: string[] } = session.user.id;
+    if (session.user.role === "partner") {
+      const partner = await findPartnerBySessionId(session.user.id);
+      userFilter = { $in: getPartnerIdentityIds(partner, session.user.id) };
+    }
+
+    const bookings = await Booking.find({ userId: userFilter })
       .populate({ path: "boardStopId", select: "name city" })
       .populate({ path: "alightStopId", select: "name city" })
       .populate({

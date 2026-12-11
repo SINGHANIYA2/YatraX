@@ -27,6 +27,10 @@ export interface ITrip extends Document {
   // segmentOccupancy[i] = seats currently booked on the leg stops[i] -> stops[i+1]
   segmentOccupancy: number[];
 
+  // Exact 1-based seat numbers currently booked on each leg stops[i] -> stops[i+1].
+  // Enables multiple bookings of the same physical seat across non-overlapping legs (e.g. A->B, B->C, C->D).
+  segmentSeats: number[][];
+
   status: "scheduled" | "running" | "completed" | "cancelled";
 
   createdAt: Date;
@@ -94,6 +98,11 @@ const TripSchema = new Schema<ITrip>(
 
     segmentOccupancy: {
       type: [Number],
+      default: [],
+    },
+
+    segmentSeats: {
+      type: [[Number]],
       default: [],
     },
 
